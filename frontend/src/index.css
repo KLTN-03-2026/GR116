@@ -1,0 +1,82 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+@import "tailwindcss";
+
+@theme {
+  --font-inter: "Inter", system-ui, Avenir, Helvetica, Arial, sans-serif;
+}
+
+:root {
+  --background: #ffffff;
+  --foreground: #001e00; /* Upwork-like dark green/slate */
+  --card-bg: #ffffff;
+  --card-border: #d5e0d5; /* soft border */
+  --accent: #108a00;     /* Upwork green */
+  --accent-hover: #14a800;
+  --slate-50: #f9f9f9;
+  --slate-100: #f2f2f2;
+  --slate-200: #e4ebe4;
+  --slate-300: #d5e0d5;
+  --slate-600: #5e6d55;
+  --slate-900: #001e00;
+}
+
+.dark {
+  --background: #001e00;
+  --foreground: #ffffff;
+  --card-bg: #002300;
+  --card-border: #1d4327;
+  --accent: #14a800;
+  --accent-hover: #1dbf00;
+}
+
+@layer base {
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-inter);
+    @apply antialiased;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply px-6 py-2 bg-[var(--accent)] text-white font-bold rounded-full transition-colors hover:bg-[var(--accent-hover)] active:scale-95;
+  }
+
+  .btn-secondary {
+    @apply px-6 py-2 border border-[var(--accent)] text-[var(--accent)] font-bold rounded-full transition-colors hover:bg-[var(--accent)] hover:text-white active:scale-95;
+  }
+
+  .card-clean {
+    @apply bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl p-6 transition-colors;
+  }
+
+  .section-container {
+    @apply max-w-[1024px] mx-auto px-6 py-12;
+  }
+}
+
+/* Custom Scrollbar - Simplified */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-slate-200 dark:bg-slate-800 rounded-full;
+}
+
+/* Animations */
+@keyframes scale-in-center {
+  0% { transform: scale(0.9); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.scale-in-center {
+  animation: scale-in-center 0.3s cubic-bezier(0.250, 0.460, 0.450, 0.940) both;
+}
+
