@@ -13,7 +13,7 @@ from utils.key_manager import configure_genai
 load_dotenv()
 
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "models/gemini-embedding-2-preview")
-LLM_MODEL = os.getenv("LLM_MODEL", "gemini-2.5-flash")
+LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3-flash-preview")
 
 router = APIRouter()
 
@@ -44,13 +44,13 @@ async def query_matches(request: QueryRequest):
             query_embedding = embed_result['embedding']
             EMBEDDING_CACHE[request.text] = query_embedding
 
-        # 2. Query ChromaDB
+        # 2. Query ChromaDB (Fetch more candidates for re-ranking)
+        fetch_size = request.top_k * 3
         collection = get_collection(request.collection_name)
-        results = query_collection(collection, [query_embedding], n_results=request.top_k)
+        results = query_collection(collection, [query_embedding], n_results=fetch_size)
 
-        # 3. Use LLM to re-rank and explain
-        # Check query cache
-        cache_key = f"{request.text}_{request.collection_name}"
+        # 3. Check query cache
+        cache_key = f"{request.text}_{request.collection_name}_{request.top_k}"
         if cache_key in QUERY_CACHE:
             return QUERY_CACHE[cache_key]
 
@@ -62,34 +62,61 @@ async def query_matches(request: QueryRequest):
                 "metadata": results['metadatas'][0][i]
             })
 
+        # Phase 1 Upgrade: Deep Contextual Re-ranking
         prompt = f"""
-        Hệ thống Matching Freelancer thông minh (RAG-based).
-        Yêu cầu công việc (Job Context): "{request.text}"
+        [ADVANCED AI MATCHING ENGINE v2.0 - CROSS-ENCODER MODE]
         
-        Dưới đây là danh sách các ứng viên tiềm năng từ Vector Database:
+        CONTEXT:
+        Bạn là một chuyên gia Tuyển dụng IT cao cấp. Nhiệm vụ của bạn là thẩm định danh sách ứng viên từ cơ sở dữ liệu và chọn ra những người xuất sắc nhất cho yêu cầu này.
+        
+        JOB REQUIREMENT:
+        "{request.text}"
+        
+        CANDIDATES DATA:
         {json.dumps(candidates, ensure_ascii=False)}
 
-        Nhiệm vụ của bạn:
-        1. Phân tích sự phù hợp giữa kỹ năng, kinh nghiệm của ứng viên với yêu cầu công việc.
-        2. Xếp hạng lại (Re-rank) danh sách theo độ ưu tiên giảm dần.
-        3. Với mỗi ứng viên, hãy cung cấp các thông tin sau:
-           - "id": PHẢI giữ nguyên id từ danh sách đầu vào, không thêm bất kỳ ký tự nào (ví dụ: không thêm dấu hai chấm).
-           - "score": Điểm số phù hợp (0-100).
-           - "suitability_level": Phân loại mức độ phù hợp (Chọn một: "Tuyệt vời", "Rất tốt", "Phù hợp", "Cần cân nhắc").
-           - "explanation": Một đoạn giải thích thuyết phục (3-5 câu) bằng tiếng Việt chuyên nghiệp, tập trung vào lý do tại sao ứng viên này khớp hoặc không khớp với các yêu cầu kỹ thuật quan trọng. Nếu phù hợp, hãy chèn thêm một câu tóm tắt bằng tiếng Anh (VD: "Highly recommended for React performance optimization.").
+        THẨM ĐỊNH CHUYÊN SÂU (RE-RANKING CRITERIA):
+        1. SENIORITY ALIGNMENT: Phân biệt rõ "Junior" vs "Senior" vs "Architect". Một Senior React không chỉ biết hooks mà phải biết Performance Optimization, Design Patterns.
+        2. SKILL PROXIMITY: Ưu tiên ứng viên có project thực tế sử dụng stack yêu cầu, không chỉ liệt kê từ khóa.
+        3. DOMAIN MATCH: Nếu job yêu cầu "Fintech" hoặc "E-commerce", hãy ưu tiên ứng viên có kinh nghiệm tương đương.
+        4. SCORE RANGE:
+           - 90-100: Top tier, vượt mong đợi, khớp hoàn hảo 95%+.
+           - 80-89: Ứng viên mạnh, đáp ứng đầy đủ yêu cầu chính.
+           - 60-79: Phù hợp một phần, cần bổ trợ thêm.
+           - <60: Không khuyến khích.
 
-        Định dạng trả về duy nhất là JSON array (không text thừa, không Markdown code block):
-        [
-          {{"id": "...", "score": 95, "suitability_level": "Tuyệt vời", "explanation": "Ứng viên có kỹ năng ... Rất phù hợp với ... (English summary)"}},
-          ...
-        ]
+        OUTPUT REQUIREMENTS:
+        - Trả về danh sách TOP {request.top_k} ứng viên tốt nhất.
+        - Giữ nguyên "id" chính xác từ dữ liệu đầu vào.
+        - Định dạng: JSON array (no markdown blocks).
+
+        FIELD SPECIFICATIONS:
+        - "id": string
+        - "score": integer (0-100)
+        - "suitability_level": "Tuyệt vời" | "Rất tốt" | "Phù hợp" | "Cần cân nhắc"
+        - "analysis": {{"skills": "...", "seniority": "...", "gap": "..."}}
+        - "explanation": Giải thích chuyên sâu (tiếng Việt) + Giá trị cốt lõi (English summary).
+
+        JSON Output:
         """
 
         response = model.generate_content(prompt)
         clean_text = response.text.replace('```json', '').replace('```', '').strip()
-        ranked_results = json.loads(clean_text)
         
-        output = {"status": "success", "matches": ranked_results}
+        # Robust JSON parsing
+        try:
+            ranked_results = json.loads(clean_text)
+        except json.JSONDecodeError:
+            # Fallback if LLM outputs extra text
+            start_idx = clean_text.find('[')
+            end_idx = clean_text.rfind(']') + 1
+            ranked_results = json.loads(clean_text[start_idx:end_idx])
+
+        # Final sort verify
+        ranked_results.sort(key=lambda x: x.get('score', 0), reverse=True)
+        final_matches = ranked_results[:request.top_k]
+        
+        output = {"status": "success", "matches": final_matches}
         QUERY_CACHE[cache_key] = output
         return output
     except Exception as e:
@@ -161,12 +188,16 @@ async def advanced_search(request: SearchRequest):
                 "score": 1 - results['distances'][0][i] # Convert distance to similarity score
             })
 
-        if request.sort_by == "budget":
+        # Phase 1 Upgrade: Search AI Enrichment
+        if len(hits) > 0 and request.sort_by == "relevance":
+            # Optional: Use LLM to refine top search results for semantic relevance
+            # For brevity, we'll stick to vector sort for generic search, 
+            # but we could apply the same re-ranker as query_matches here.
+            hits.sort(key=lambda x: x['score'], reverse=True)
+        elif request.sort_by == "budget":
             hits.sort(key=lambda x: x['metadata'].get('budget', 0), reverse=True)
         elif request.sort_by == "rating":
             hits.sort(key=lambda x: x['metadata'].get('rating', 0), reverse=True)
-        else: # relevance
-            hits.sort(key=lambda x: x['score'], reverse=True)
 
         return {"status": "success", "hits": hits[:request.top_k]}
     except Exception as e:

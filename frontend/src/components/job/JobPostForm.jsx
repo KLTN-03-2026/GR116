@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
-import { Plus, X, DollarSign, MapPin, Clock, Zap, Briefcase } from 'lucide-react';
+import { Plus, X, DollarSign, MapPin, Clock, Zap, Briefcase, ShieldCheck, AlertTriangle, Check, BrainCircuit, Loader2 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
 import api from '../../services/api';
 
 const SKILL_SUGGESTIONS = ['React', 'Node.js', 'Python', 'TypeScript', 'Tailwind CSS', 'Next.js', 'PostgreSQL', 'AWS', 'Docker', 'GraphQL', 'FastAPI', 'Machine Learning'];
@@ -22,7 +23,34 @@ const JobPostForm = () => {
     paymentType: 'fixed'
   });
   const [loading, setLoading] = useState(false);
+  const [auditing, setAuditing] = useState(false);
+  const [auditResult, setAuditResult] = useState(null);
   const navigate = useNavigate();
+
+  const handleAudit = async () => {
+    if (!formData.title || !formData.description) {
+      toast.error('Vui lòng nhập đầy đủ tiêu đề và mô tả để AI kiểm định.');
+      return;
+    }
+    setAuditing(true);
+    try {
+      const res = await api.post('/jobs/audit', {
+        title: formData.title,
+        description: formData.description,
+        requiredSkills: formData.requiredSkills,
+        budgetMin: parseFloat(formData.budgetMin) || 0,
+        budgetMax: parseFloat(formData.budgetMax) || 0,
+        currency: formData.currency
+      });
+      setAuditResult(res.data);
+      toast.success('AI hoàn thành kiểm định!');
+    } catch (err) {
+      console.error(err);
+      toast.error('Lỗi khi kiểm định. Vui lòng thử lại sau.');
+    } finally {
+      setAuditing(false);
+    }
+  };
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -278,6 +306,82 @@ const JobPostForm = () => {
               />
             </div>
           </div>
+        </div>
+
+        {/* Section: AI Audit (New Phase 3 Feature) */}
+        <div className="card-clean p-8 space-y-6 bg-slate-900 border-2 border-slate-800 relative overflow-hidden group">
+            <div className={`absolute top-0 right-0 w-32 h-32 rounded-full blur-3xl -mr-16 -mt-16 transition-all duration-700 ${auditResult?.risk_level === 'Cao' ? 'bg-red-500/10' : auditResult ? 'bg-green-500/10' : 'bg-blue-600/10'}`} />
+            
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+                <div className="flex items-center gap-3">
+                    <div className="p-3 bg-blue-600 rounded-2xl text-white shadow-lg shadow-blue-500/20">
+                        <ShieldCheck size={24} />
+                    </div>
+                    <div>
+                        <h3 className="font-black text-xl text-white tracking-tight">AI Smart Audit</h3>
+                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Kiểm định tin tuyển dụng chất lượng cao</p>
+                    </div>
+                </div>
+
+                <button
+                    type="button"
+                    onClick={handleAudit}
+                    disabled={auditing}
+                    className="flex items-center gap-2 px-6 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold text-xs uppercase tracking-widest transition-all border border-slate-700 active:scale-95 disabled:opacity-50"
+                >
+                    {auditing ? <Loader2 className="animate-spin" size={16} /> : <BrainCircuit size={16} className="text-blue-500" />}
+                    {auditing ? 'Đang phân tích...' : 'Kiểm định với AI'}
+                </button>
+            </div>
+
+            {auditResult && (
+                <div className="mt-8 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className={`p-6 rounded-2xl border ${auditResult.risk_level === 'Cao' ? 'bg-red-500/5 border-red-500/20' : 'bg-green-500/5 border-green-500/20'}`}>
+                            <div className="flex items-center gap-2 mb-4">
+                                {auditResult.risk_level === 'Cao' ? <AlertTriangle className="text-red-500" size={18} /> : <Check className="text-green-500" size={18} />}
+                                <h4 className="text-sm font-black text-white uppercase tracking-wider">Risk Assessment</h4>
+                            </div>
+                            <div className="flex items-end gap-2">
+                                <span className={`text-4xl font-black ${auditResult.risk_level === 'Cao' ? 'text-red-500' : 'text-green-500'}`}>
+                                    {auditResult.risk_score}%
+                                </span>
+                                <span className="text-xs font-bold text-slate-500 mb-1">Risk Score ({auditResult.risk_level})</span>
+                            </div>
+                        </div>
+
+                        <div className="bg-slate-800/30 p-6 rounded-2xl border border-slate-800">
+                             <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+                                <Zap size={14} className="text-orange-500" /> Red Flags ({auditResult.red_flags.length})
+                             </h4>
+                             <ul className="space-y-2">
+                                {auditResult.red_flags.map((flag, i) => (
+                                    <li key={i} className="text-xs text-slate-300 flex items-start gap-2">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 mt-1 shrink-0" />
+                                        {flag}
+                                    </li>
+                                ))}
+                             </ul>
+                        </div>
+                    </div>
+
+                    <div className="p-6 bg-blue-600/5 border border-blue-600/20 rounded-2xl">
+                         <h4 className="text-xs font-black text-blue-500 uppercase tracking-widest mb-4">💡 AI Suggestions</h4>
+                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {auditResult.suggestions.map((s, i) => (
+                                <div key={i} className="text-xs text-slate-300 flex items-start gap-2 bg-slate-900/40 p-3 rounded-xl">
+                                    <Check size={14} className="text-blue-500 shrink-0 mt-0.5" />
+                                    {s}
+                                </div>
+                            ))}
+                         </div>
+                    </div>
+
+                    <div className="prose prose-invert prose-xs max-w-none text-slate-400 border-t border-slate-800 pt-6">
+                        <ReactMarkdown>{auditResult.report_md}</ReactMarkdown>
+                    </div>
+                </div>
+            )}
         </div>
 
         <div className="flex justify-end pt-6">

@@ -1,13 +1,14 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import os
+import json
 from dotenv import load_dotenv
 import google.generativeai as genai
 from utils.key_manager import configure_genai
 
 load_dotenv()
 
-LLM_MODEL = os.getenv("LLM_MODEL", "gemini-2.5-flash")
+LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3-flash-preview")
 
 router = APIRouter()
 
@@ -55,6 +56,50 @@ async def generate_invite(request: InviteRequest):
         
         response = model.generate_content(prompt)
         return {"status": "success", "message": response.text.strip()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+class JobAuditRequest(BaseModel):
+    title: str
+    description: str
+    required_skills: list
+    budget_min: float
+    budget_max: float
+    currency: str
+
+@router.post("/audit/job")
+async def audit_job(request: JobAuditRequest):
+    try:
+        prompt = f"""
+        Bạn là một chuyên gia kiểm định chất lượng tin tuyển dụng (Job Auditor).
+        Nhiệm vụ: Phân tích và đưa ra cảnh báo rủi ro cho tin tuyển dụng sau.
+
+        Thông tin dự án:
+        - Tiêu đề: {request.title}
+        - Mô tả: {request.description}
+        - Kỹ năng yêu cầu: {", ".join(request.required_skills)}
+        - Ngân sách: {request.budget_min} - {request.budget_max} {request.currency}
+
+        Yêu cầu phân tích:
+        1. "risk_score": Điểm rủi ro từ 0-100 (Càng cao càng nguy hiểm cho Freelancer hoặc Client).
+        2. "risk_level": Mức độ (Thấp, Trung bình, Cao).
+        3. "red_flags": Danh sách các điểm nghi vấn (ví dụ: Mô tả quá mơ hồ, ngân sách quá thấp so với khối lượng công việc, yêu cầu kỹ năng không khớp, thiếu thời hạn cụ thể).
+        4. "suggestions": Các kiến nghị để tin tuyển dụng này chuyên nghiệp hơn.
+        5. "valid_markdown": Một đoạn tóm tắt ngắn gọn báo cáo bằng Markdown.
+
+        Định dạng trả về duy nhất là JSON (không code block):
+        {{
+          "risk_score": 20,
+          "risk_level": "Thấp",
+          "red_flags": ["...", "..."],
+          "suggestions": ["...", "..."],
+          "report_md": "..."
+        }}
+        """
+        
+        response = model.generate_content(prompt)
+        clean_text = response.text.replace('```json', '').replace('```', '').strip()
+        return json.loads(clean_text)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

@@ -240,6 +240,58 @@ const verifyCertificate = async (req, res) => {
     }
 };
 
+const getMarketAnalysis = async (req, res) => {
+    try {
+        // Aggregate skills demand from all jobs
+        const jobs = await Job.findAll({ 
+            attributes: ['requiredSkills', 'budgetMin', 'budgetMax'],
+            where: { status: 'open' }
+        });
+        
+        const skillDemand = {};
+        let totalBudget = 0;
+        let jobCount = 0;
+
+        jobs.forEach(job => {
+            if (job.requiredSkills && Array.isArray(job.requiredSkills)) {
+                job.requiredSkills.forEach(skill => {
+                    const normalizedSkill = skill.trim().toUpperCase();
+                    skillDemand[normalizedSkill] = (skillDemand[normalizedSkill] || 0) + 1;
+                });
+            }
+            totalBudget += (job.budgetMin + job.budgetMax) / 2;
+            jobCount++;
+        });
+
+        const topSkills = Object.entries(skillDemand)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 15)
+            .map(([name, count]) => ({ name, count }));
+
+        // Get AI trend prediction
+        let aiPrediction = "Dữ liệu hiện tại cho thấy nhu cầu ổn định.";
+        try {
+            const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8001';
+            const aiRes = await axios.post(`${aiServiceUrl}/api/v1/generate/report`, {
+                data: JSON.stringify({ topSkills, avgBudget: (totalBudget / jobCount) })
+            });
+            if (aiRes.data.status === 'success') aiPrediction = aiRes.data.report;
+        } catch (e) {
+            console.warn('AI Report generation failed:', e.message);
+        }
+
+        res.json({
+            topSkills,
+            avgBudget: jobCount > 0 ? (totalBudget / jobCount).toFixed(2) : 0,
+            totalActiveJobs: jobCount,
+            aiPrediction
+        });
+    } catch (error) {
+        console.error('Market Analysis Error:', error);
+        res.status(500).json({ message: 'Lỗi hệ thống khi phân tích thị trường.' });
+    }
+};
+
 module.exports = { 
   getSystemStats, 
   getUsers, 
@@ -253,5 +305,6 @@ module.exports = {
   getAdminLogs,
   getCertificatesToVerify,
   verifyCertificate,
-  getMatches
+  getMatches,
+  getMarketAnalysis
 };

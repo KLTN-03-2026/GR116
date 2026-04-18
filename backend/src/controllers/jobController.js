@@ -385,4 +385,25 @@ const getMarketStats = async (req, res) => {
   }
 };
 
-module.exports = { createJob, getJobs, getMyJobs, getJobById, updateJob, searchJobs, getSimilarJobs, getMarketStats };
+const auditJobDescription = async (req, res) => {
+  try {
+    const { title, description, requiredSkills, budgetMin, budgetMax, currency } = req.body;
+    
+    const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8001';
+    const response = await axios.post(`${aiServiceUrl}/api/v1/audit/job`, {
+      title,
+      description,
+      required_skills: requiredSkills,
+      budget_min: parseFloat(budgetMin),
+      budget_max: parseFloat(budgetMax),
+      currency: currency || 'USD'
+    });
+
+    res.json(response.data);
+  } catch (error) {
+    console.error('Audit Job Error:', error.message);
+    res.status(500).json({ message: 'Lỗi hệ thống khi kiểm định tin tuyển dụng.' });
+  }
+};
+
+module.exports = { createJob, getJobs, getMyJobs, getJobById, updateJob, searchJobs, getSimilarJobs, getMarketStats, auditJobDescription };

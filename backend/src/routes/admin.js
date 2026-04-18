@@ -13,7 +13,8 @@ const {
   getAdminLogs,
   getCertificatesToVerify,
   verifyCertificate,
-  getMatches
+  getMatches,
+  getMarketAnalysis
 } = require('../controllers/adminController');
 const { getSettings, updateSettings, triggerBackup, clearLogs } = require('../controllers/adminSettingsController');
 const { globalSearch } = require('../controllers/adminSearchController');
@@ -26,6 +27,7 @@ router.get('/stats', getSystemStats);
 router.get('/search', globalSearch);
 router.get('/users', getUsers);
 router.get('/analytics', getAnalytics);
+router.get('/market-analysis', getMarketAnalysis);
 router.put('/users/:id/toggle-lock', toggleUserLock);
 router.put('/users/:id/role', updateUserRole);
 router.get('/moderation-queue', getModerationQueue);
